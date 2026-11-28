@@ -1,9 +1,20 @@
-/*
- * PROTOTIPO: los usuarios y la sesión se guardan en el navegador (localStorage).
- * Sirve para desarrollar la interfaz, pero NO es seguro para producción:
- * cualquiera puede editar el almacenamiento y volverse admin.
- * Cuando haya backend, solo hay que reemplazar las funciones de este archivo.
+﻿/*
+ * Autenticación con Firebase Authentication (correo/contraseña y Google).
+ * El rol de cada persona se guarda en Firestore: colección "users", documento {uid}.
+ * Las reglas (firestore.rules) impiden que alguien se asigne el rol "admin".
  */
+import { FirebaseError } from 'firebase/app'
+import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth'
+import type { User as FirebaseUser } from 'firebase/auth'
+import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { auth, db } from '../firebase'
 
 export type Role = 'admin' | 'user'
 
@@ -12,120 +23,122 @@ export interface User {
   role: Role
 }
 
-interface StoredUser extends User {
-  salt: string
-  hash: string
-}
-
-const USERS_KEY = 'nailssheyla.users'
-const SESSION_KEY = 'nailssheyla.session'
-const PBKDF2_ITERATIONS = 100_000
 export const MIN_PASSWORD_LENGTH = 8
 
-function readUsers(): StoredUser[] {
-  try {
-    const raw = localStorage.getItem(USERS_KEY)
-    return raw ? (JSON.parse(raw) as StoredUser[]) : []
-  } catch {
-    return []
-  }
+const ERROR_MESSAGES: Record<string, string> = {
+  'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+  'auth/invalid-email': 'Ingresa un correo válido.',
+  'auth/email-already-in-use': 'Ya existe una cuenta con ese correo.',
+  'auth/weak-password': `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+  'auth/too-many-requests': 'Demasiados intentos. Intenta más tarde.',
+  'auth/popup-closed-by-user': 'Cerraste la ventana de Google antes de terminar.',
+  'auth/cancelled-popup-request': 'Cerraste la ventana de Google antes de terminar.',
+  'auth/popup-blocked': 'El navegador bloqueó la ventana de Google.',
+  'auth/network-request-failed': 'Error de red. Revisa tu conexión.',
+  'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase.',
+  'permission-denied': 'No hay permiso para guardar tu perfil. Faltan publicar las reglas de Firestore.',
+  'unavailable': 'No se pudo conectar con la base de datos. Revisa que Firestore esté creado.',
+  'failed-precondition': 'La base de datos Firestore todavía no está creada en Firebase.',
+  'not-found': 'La base de datos Firestore todavía no está creada en Firebase.',
 }
 
-function writeUsers(users: StoredUser[]): void {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users))
-}
-
-function toBase64(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-}
-
-function fromBase64(value: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
-}
-
-async function hashPassword(password: string, salt: Uint8Array<ArrayBuffer>) {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(password),
-    'PBKDF2',
-    false,
-    ['deriveBits'],
-  )
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
-    key,
-    256,
-  )
-  return toBase64(new Uint8Array(bits))
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase()
-}
-
-export function hasAdmin(): boolean {
-  return readUsers().some((user) => user.role === 'admin')
-}
-
-export function getSession(): User | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const { email } = JSON.parse(raw) as { email: string }
-    const found = readUsers().find((user) => user.email === email)
-    return found ? { email: found.email, role: found.role } : null
-  } catch {
-    return null
-  }
-}
-
-export async function register(
-  email: string,
-  password: string,
-  role: Role = 'user',
-): Promise<User> {
-  const normalized = normalizeEmail(email)
-  if (!/^\S+@\S+\.\S+$/.test(normalized)) {
-    throw new Error('Ingresa un correo válido.')
-  }
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(
-      `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+function toFriendlyError(err: unknown): Error {
+  if (err instanceof FirebaseError) {
+    console.error(err)
+    return new Error(
+      ERROR_MESSAGES[err.code] ?? `Ocurrió un error (${err.code}). Intenta de nuevo.`,
     )
   }
-  // Solo se permite crear un admin si todavía no existe ninguno
-  if (role === 'admin' && hasAdmin()) {
-    throw new Error('Ya existe un propietario registrado.')
+  return err instanceof Error ? err : new Error('Ocurrió un error.')
+}
+
+// Lee el rol; si es la primera vez que entra, crea el documento con rol "user".
+async function loadUser(firebaseUser: FirebaseUser): Promise<User> {
+  const email = firebaseUser.email ?? ''
+  const ref = doc(db, 'users', firebaseUser.uid)
+  const snapshot = await getDoc(ref)
+  if (snapshot.exists()) {
+    const role: Role = snapshot.data().role === 'admin' ? 'admin' : 'user'
+    return { email, role }
   }
+  await setDoc(ref, { email, role: 'user' })
+  return { email, role: 'user' }
+}
 
-  const users = readUsers()
-  if (users.some((user) => user.email === normalized)) {
-    throw new Error('Ya existe una cuenta con ese correo.')
+// Evita que la app quede cargando para siempre si Firestore no responde.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error('Error'))
+      },
+    )
+  })
+}
+
+export function onSessionChange(
+  callback: (user: User | null) => void,
+): () => void {
+  return onAuthStateChanged(auth, async (firebaseUser) => {
+    if (!firebaseUser) {
+      callback(null)
+      return
+    }
+    try {
+      callback(await withTimeout(loadUser(firebaseUser), 8000))
+    } catch (err) {
+      console.error('No se pudo cargar el perfil del usuario', err)
+      callback(null)
+    }
+  })
+}
+
+export async function register(email: string, password: string): Promise<User> {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(ERROR_MESSAGES['auth/weak-password'])
   }
-
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  const hash = await hashPassword(password, salt)
-  users.push({ email: normalized, role, salt: toBase64(salt), hash })
-  writeUsers(users)
-
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ email: normalized }))
-  return { email: normalized, role }
+  try {
+    const credential = await createUserWithEmailAndPassword(
+      auth,
+      email.trim(),
+      password,
+    )
+    return await loadUser(credential.user)
+  } catch (err) {
+    throw toFriendlyError(err)
+  }
 }
 
 export async function login(email: string, password: string): Promise<User> {
-  const normalized = normalizeEmail(email)
-  const found = readUsers().find((user) => user.email === normalized)
-  // Mensaje genérico para no revelar si el correo existe
-  const invalid = new Error('Correo o contraseña incorrectos.')
-  if (!found) throw invalid
-
-  const hash = await hashPassword(password, fromBase64(found.salt))
-  if (hash !== found.hash) throw invalid
-
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ email: found.email }))
-  return { email: found.email, role: found.role }
+  try {
+    const credential = await signInWithEmailAndPassword(
+      auth,
+      email.trim(),
+      password,
+    )
+    return await loadUser(credential.user)
+  } catch (err) {
+    throw toFriendlyError(err)
+  }
 }
 
-export function logout(): void {
-  localStorage.removeItem(SESSION_KEY)
+export async function loginWithGoogle(): Promise<User> {
+  try {
+    const credential = await signInWithPopup(auth, new GoogleAuthProvider())
+    return await loadUser(credential.user)
+  } catch (err) {
+    throw toFriendlyError(err)
+  }
 }
+
+export async function logout(): Promise<void> {
+  await signOut(auth)
+}
+
+

@@ -1,12 +1,13 @@
 import { createContext } from 'react'
-import type { Role, User } from './authService'
+import type { User } from './authService'
 
 export interface AuthContextValue {
   user: User | null
-  adminExists: boolean
+  loading: boolean
   signIn: (email: string, password: string) => Promise<User>
-  signUp: (email: string, password: string, role?: Role) => Promise<User>
-  signOut: () => void
+  signUp: (email: string, password: string) => Promise<User>
+  signInWithGoogle: () => Promise<User>
+  signOut: () => Promise<void>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

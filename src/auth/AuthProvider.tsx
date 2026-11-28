@@ -1,12 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AuthContext } from './AuthContext'
 import * as authService from './authService'
-import type { Role, User } from './authService'
+import type { User } from './authService'
 
 function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => authService.getSession())
-  const [adminExists, setAdminExists] = useState(() => authService.hasAdmin())
+  const [user, setUser] = useState<User | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  // Firebase restaura la sesión de forma asíncrona al abrir la página
+  useEffect(() => {
+    return authService.onSessionChange((current) => {
+      setUser(current)
+      setLoading(false)
+    })
+  }, [])
 
   const signIn = async (email: string, password: string) => {
     const logged = await authService.login(email, password)
@@ -14,21 +22,26 @@ function AuthProvider({ children }: { children: ReactNode }) {
     return logged
   }
 
-  const signUp = async (email: string, password: string, role?: Role) => {
-    const created = await authService.register(email, password, role)
+  const signUp = async (email: string, password: string) => {
+    const created = await authService.register(email, password)
     setUser(created)
-    setAdminExists(authService.hasAdmin())
     return created
   }
 
-  const signOut = () => {
-    authService.logout()
+  const signInWithGoogle = async () => {
+    const logged = await authService.loginWithGoogle()
+    setUser(logged)
+    return logged
+  }
+
+  const signOut = async () => {
+    await authService.logout()
     setUser(null)
   }
 
   return (
     <AuthContext.Provider
-      value={{ user, adminExists, signIn, signUp, signOut }}
+      value={{ user, loading, signIn, signUp, signInWithGoogle, signOut }}
     >
       {children}
     </AuthContext.Provider>
