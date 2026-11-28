@@ -1,0 +1,163 @@
+.auth {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+}
+
+.auth__card {
+  width: min(100%, 420px);
+  padding: 2rem 1.75rem;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 24px 60px rgba(236, 111, 174, 0.2);
+  border-top: 6px solid var(--pink);
+}
+
+.auth__title {
+  margin: 0 0 1rem;
+  font-size: 1.7rem;
+}
+
+.auth__hint {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.auth .field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 1.1rem;
+}
+
+.auth .field label {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.auth .field input {
+  padding: 0.7rem 0.9rem;
+  border: 2px solid #e6e6f0;
+  border-radius: 12px;
+  font: inherit;
+}
+
+.auth .field input:focus-visible {
+  outline: 3px solid var(--sky-strong);
+  outline-offset: 2px;
+  border-color: var(--sky);
+}
+
+.auth .field .auth__hint {
+  margin: 0;
+}
+
+.auth .error {
+  display: block;
+  margin: 0 0 1rem;
+}
+
+.auth .btn--block {
+  width: 100%;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth .btn--block:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.auth__links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+.auth__links button {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--sky-strong);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth__links button:focus-visible {
+  outline: 3px solid var(--sky-strong);
+  outline-offset: 2px;
+}
+
+/* Panel de citas */
+.admin {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: min(100%, 1000px);
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.admin__table-wrap {
+  overflow-x: auto;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 32px rgba(125, 211, 252, 0.25);
+}
+
+.admin__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.admin__table th,
+.admin__table td {
+  padding: 0.85rem 1rem;
+  text-align: left;
+  border-bottom: 1px solid #f0f0f6;
+  white-space: nowrap;
+}
+
+.admin__table th {
+  background: linear-gradient(90deg, rgba(249, 168, 212, 0.35), rgba(125, 211, 252, 0.35));
+}
+
+.admin__remove {
+  padding: 0.35rem 0.9rem;
+  border: 2px solid var(--pink-strong);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: #a3194f;
+  background: var(--white);
+  cursor: pointer;
+}
+
+.admin__remove:hover {
+  background: rgba(249, 168, 212, 0.3);
+}
+
+.admin__remove:focus-visible {
+  outline: 3px solid var(--sky-strong);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
